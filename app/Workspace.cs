@@ -388,10 +388,20 @@ namespace CapriDesktop
             string profile = "";
             try { profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); } catch (Exception) { }
             if (string.IsNullOrEmpty(profile) || !Path.IsPathRooted(profile)) return Spare();
+#if CAPRI_VN
+            return Spare();
+#else
             return Path.Combine(profile, "Capri", "Workspace");
+#endif
         }
 
-        private static string Spare() { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Capri", "Workspace"); }
+        private static string Spare() {
+#if CAPRI_VN
+            return Path.Combine(Packaged.Home(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "Workspace");
+#else
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Capri", "Workspace");
+#endif
+        }
 
         private string FallbackHome()
         {

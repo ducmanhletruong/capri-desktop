@@ -37,6 +37,9 @@ namespace CapriDesktop
 
         internal string Uninstall(bool forget)
         {
+#if CAPRI_VN
+            return "Capri VN is portable. Close it and remove only its separate folder.";
+#else
             int kind = Goodbye;
             if (kind == KindStore)
             {
@@ -55,6 +58,7 @@ namespace CapriDesktop
             }
             Quit();
             return null;
+#endif
         }
     }
 

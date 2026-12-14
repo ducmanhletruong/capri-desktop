@@ -43,6 +43,8 @@ She sits on your windows, talks back, joins your calls, plays your games and get
 > [!NOTE]
 > Capri is an unofficial fan project and is not approved or endorsed by CD PROJEKT RED, the anime's rights holders or its voice actors.
 
+> **Windows preview** · [Capri VN and Game Mode — build, isolation, microphone setup and tests](game-mode/README.md). This branch adds two separate executables. The upstream download links below still refer to the original Capri project.
+
 ## Capri 1.0
 
 <p align="center"><img src="assets/readme/glass-mainframe.png" alt="The new Glass Mainframe: the HOME tab with her ID card and tools, and the POINTS page with Max Intelligence passes" width="820"></p>

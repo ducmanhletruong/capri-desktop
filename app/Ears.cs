@@ -2121,16 +2121,18 @@ namespace CapriDesktop
         internal static readonly string[] Needed = { "encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt" };
         private readonly string root;
         private readonly string engine;
+        private readonly string viHome;
         private readonly object gate = new object();
         private IntPtr recognizer;
         private string opened;
         private volatile string language = "en";
         internal volatile bool Cancel;
 
-        internal LocalEars(string data)
+        internal LocalEars(string data, string runtime = null)
         {
             root = Path.Combine(data, "ears");
             engine = LocalVoice.Folder(data);
+            viHome = runtime ?? data;
         }
 
         // The language they'll speak: Capri's, unless she's on English and Windows isn't, which makes English just her default.
@@ -2139,22 +2141,38 @@ namespace CapriDesktop
         // A change takes effect at the next thing she hears.
         internal string Language { get { return language; } set { language = value ?? "en"; } }
 
-        internal bool Fits { get { return IntPtr.Size == 8 && Array.IndexOf(European, language) >= 0; } }
+        // Vietnamese is an optional, preinstalled transducer. Never use a Parakeet
+        // downloader or the user's reply/UI language to silently replace it.
+        private const string Vietnamese = "vi";
+        internal bool HasVietnamese
+        {
+            get
+            {
+                string dir = Path.Combine(viHome, "ears", Vietnamese);
+                return File.Exists(Path.Combine(dir, "encoder.int8.onnx")) &&
+                    File.Exists(Path.Combine(dir, "decoder.onnx")) &&
+                    File.Exists(Path.Combine(dir, "joiner.int8.onnx")) &&
+                    File.Exists(Path.Combine(dir, "tokens.txt"));
+            }
+        }
+        internal bool Fits { get { return IntPtr.Size == 8 && (language == Vietnamese ? HasVietnamese : Array.IndexOf(European, language) >= 0); } }
 
         // The pack that hears their language: v2 for English, Ultra for its other languages, none for the rest, which keep Windows speech.
-        internal string Model { get { return !Fits ? null : language == "en" && !(Multi && Complete(Path.Combine(root, EuropeanPack))) ? Pack : EuropeanPack; } }
+        internal string Model { get { return !Fits ? null : language == Vietnamese ? Vietnamese : language == "en" && !(Multi && Complete(Path.Combine(root, EuropeanPack))) ? Pack : EuropeanPack; } }
 
         internal volatile bool Multi;
 
         internal long Size { get { return Model == EuropeanPack ? EuropeanSize : PackSize; } }
 
-        private string Folder { get { return Path.Combine(root, Model ?? Pack); } }
+        private string Folder { get { return language == Vietnamese ? Path.Combine(viHome, "ears", Vietnamese) : Path.Combine(root, Model ?? Pack); } }
 
-        internal bool Installed { get { return Fits && Complete(Folder); } }
+        internal bool Installed { get { return Fits && (language == Vietnamese || Complete(Folder)); } }
 
         // Ready to hear: the model is in, and so is the whole free voice that brings sherpa-onnx. Its DLLs alone don't count, so
         // a broken voice is never loaded from, which would hold its DLLs while she sets it up again.
-        internal bool Ready { get { return IntPtr.Size == 8 && Installed && VoicePack.Complete(engine); } }
+        internal bool Ready { get { return IntPtr.Size == 8 && Installed && (language == Vietnamese ?
+            File.Exists(Path.Combine(viHome, "onnxruntime.dll")) && File.Exists(Path.Combine(viHome, "sherpa-onnx-c-api.dll")) :
+            VoicePack.Complete(engine)); } }
 
         private static bool Complete(string where)
         {
@@ -2164,6 +2182,7 @@ namespace CapriDesktop
 
         internal void Install(Action<string, long, long> progress)
         {
+            if (language == Vietnamese) throw new IOException("Install the Vietnamese model locally in ears/vi.");
             if (IntPtr.Size != 8) throw new IOException("Her ears need 64-bit Windows.");
             if (!Fits) throw new IOException("Her own ears don't know your language yet.");
             bool english = Model == Pack;
@@ -2335,7 +2354,7 @@ namespace CapriDesktop
             if (recognizer != IntPtr.Zero && opened == folder) return;
             Close();
             if (!Ready) throw new IOException("Her ears aren't in yet.");
-            LocalVoice.Load(engine);
+            LocalVoice.Load(Path.GetFileName(folder) == Vietnamese ? viHome : engine);
             List<IntPtr> held = new List<IntPtr>();
             Func<string, IntPtr> keep = delegate(string value) { IntPtr pointer = Utf8(LocalVoice.Plain(value)); held.Add(pointer); return pointer; };
             // SherpaOnnxOfflineRecognizerConfig from sherpa-onnx 1.13.8 on 64-bit Windows, written by offset. Every field left at
@@ -2345,12 +2364,13 @@ namespace CapriDesktop
             {
                 for (int at = 0; at < ConfigBytes; at += 8) Marshal.WriteInt64(config, at, 0);
                 Marshal.WriteIntPtr(config, 8, keep(Path.Combine(folder, "encoder.int8.onnx")));
-                Marshal.WriteIntPtr(config, 16, keep(Path.Combine(folder, "decoder.int8.onnx")));
+                bool vi = Path.GetFileName(folder) == Vietnamese;
+                Marshal.WriteIntPtr(config, 16, keep(Path.Combine(folder, vi ? "decoder.onnx" : "decoder.int8.onnx")));
                 Marshal.WriteIntPtr(config, 24, keep(Path.Combine(folder, "joiner.int8.onnx")));
                 Marshal.WriteIntPtr(config, 104, keep(Path.Combine(folder, "tokens.txt")));
                 Marshal.WriteInt32(config, 112, Math.Max(1, Math.Min(4, Machine.Cores / 2)));
                 Marshal.WriteIntPtr(config, 120, keep("cpu"));
-                Marshal.WriteIntPtr(config, 128, keep("nemo_transducer"));
+                if (!vi) Marshal.WriteIntPtr(config, 128, keep("nemo_transducer"));
                 recognizer = SherpaOnnxCreateOfflineRecognizer(config);
             }
             finally

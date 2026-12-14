@@ -1,4 +1,4 @@
-param([string]$OutputDirectory, [switch]$SmokeTest, [int]$SmokeSeconds = 60, [switch]$Store, [string[]]$Only, [string[]]$Group, [switch]$Steps, [int]$Step = -1, [switch]$Suggest, [string]$Machine)
+param([string]$OutputDirectory, [switch]$SmokeTest, [int]$SmokeSeconds = 60, [switch]$Store, [string[]]$Only, [string[]]$Group, [switch]$Steps, [int]$Step = -1, [switch]$Suggest, [string]$Machine, [switch]$GameLab, [switch]$CapriVN)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
@@ -70,6 +70,12 @@ $compiler = Join-Path $framework 'csc.exe'
 $wpf = Join-Path $framework 'WPF'
 $winmd = Get-ChildItem -LiteralPath (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\UnionMetadata') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d+(\.\d+)+$' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'Windows.winmd' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not (Test-Path -LiteralPath $compiler)) { throw 'csc.exe not found. Capri needs the .NET Framework 4.8 that comes with Windows 10 and 11.' }
+if ($GameLab -and $CapriVN) { throw 'Build the companion and the game host separately.' }
+if ($GameLab -or $CapriVN) {
+    if (-not $OutputDirectory) { throw 'Run game-mode/prepare.py first and pass its --out as -OutputDirectory.' }
+    $Store = $true # standalone compilation, no installer or starter
+    $winmd = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) 'sdk\Windows.WinMD'
+}
 if (-not $winmd) { throw 'Windows.winmd not found. Install the Windows 10 or 11 SDK.' }
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) { $OutputDirectory = Join-Path $root 'out\windows' }
 $out = [IO.Path]::GetFullPath($OutputDirectory)
@@ -131,6 +137,23 @@ foreach ($eye in @{ 'Capri.Eyes.NanoDet416.onnx' = 'nanodet-plus-m-1.5x_416-op9.
     $resources += ('/resource:' + (Join-Path $root ('lib\nanodet\' + $eye.Value)) + ',' + $eye.Key)
 }
 $sources += @('WebsiteTls', 'WebsiteFetch', 'WebsiteChecks', 'WebsiteAlerts', 'WebsiteAlertsChecks', 'WebsiteStocks', 'WebsiteTopics', 'WebsiteRemote', 'WebsiteChecksWindow', 'WebsiteChecksSmoke') | ForEach-Object { Join-Path $root ('app\' + $_ + '.cs') }
+if ($GameLab) {
+    $app = Join-Path $out 'CapriGame.exe'
+    $shared = @($shared | Where-Object { $_ -ne '/platform:anycpu' }) + @('/platform:x64','/main:CapriDesktop.GameEntry','/define:GAME_LAB','/codepage:65001')
+    $references += @('/reference:System.Web.Extensions.dll')
+    $references += Get-ChildItem -LiteralPath (Join-Path $out 'sdk') -Filter '*.winmd' | Where-Object { $_.Name -ne 'Windows.WinMD' } | ForEach-Object { '/reference:' + $_.FullName }
+    $references += @('Core','WinForms') | ForEach-Object { '/reference:' + (Join-Path $out "Microsoft.Web.WebView2.$_.dll") }
+    $sources += Get-ChildItem -LiteralPath (Join-Path $root 'game-mode') -Filter '*.cs' | ForEach-Object { $_.FullName }
+    $resources = @(('/resource:' + $icon + ',Capri.Chip.ico'))
+    $resources += Get-ChildItem -LiteralPath (Join-Path $root 'game-mode') -Filter '*.js' | ForEach-Object { '/resource:' + $_.FullName + ',Lab.' + $_.Name }
+}
+if ($CapriVN) {
+    $app = Join-Path $out 'CapriVN.exe'
+    $shared = @($shared | Where-Object { $_ -ne '/platform:anycpu' }) + @('/platform:x64','/main:CapriDesktop.Program','/define:CAPRI_VN','/codepage:65001')
+    $references += '/reference:System.Web.Extensions.dll'
+    $references += Get-ChildItem -LiteralPath (Join-Path $out 'sdk') -Filter '*.winmd' | Where-Object { $_.Name -ne 'Windows.WinMD' } | ForEach-Object { '/reference:' + $_.FullName }
+    $sources += Join-Path $root 'app\VietnameseInput.cs'
+}
 $builds = New-Object System.Collections.ArrayList
 if ($Store) { [void]$builds.Add(@($shared, $app)) } else { [void]$builds.Add(@($library, $core)) }
 foreach ($build in $builds)
@@ -145,6 +168,8 @@ foreach ($build in $builds)
     }
     finally { Remove-Item -LiteralPath $responseFile -Force }
 }
+if ($GameLab) { Write-Output "Built $app (standalone Game Mode)"; return }
+if ($CapriVN) { Write-Output "Built $app (isolated desktop companion)"; return }
 if ($Store) { Write-Output "Built $app for the Microsoft Store"; return }
 Copy-Item -LiteralPath $setupNative -Destination $setup -Force
 Copy-Item -LiteralPath $starter -Destination $app -Force

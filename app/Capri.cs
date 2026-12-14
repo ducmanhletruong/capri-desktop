@@ -66,6 +66,13 @@ namespace CapriDesktop
         [STAThread]
         internal static int Main(string[] args)
         {
+#if CAPRI_VN
+            if (args.Length == 1 && args[0] == "--test-speech") return VietnameseInput.Check();
+            if (args.Length == 1 && args[0] == "--test-companion") return Companion.CheckVietnameseChat();
+            if (args.Length == 1 && args[0] == "--mic-test") return VietnameseInput.MicTest();
+            // This portable build has no installer, update or uninstall entry point.
+            if (args.Length > 0 && args[0] != "--release-input" && args[0] != "--no-mods") return 2;
+#endif
             if (args.Length >= 3 && args[0] == "--glass-shot") return GlassShot.Run(args);
             if (args.Length >= 3 && args[0] == "--glass-text") return GlassShot.TextRun(args);
             if (args.Length >= 2 && args[0] == "--ui-shots") return UiShots.Run(args);
@@ -86,8 +93,10 @@ namespace CapriDesktop
                 Array.Copy(args, 2, rest, 0, rest.Length);
                 args = rest;
             }
+#if !CAPRI_VN
             if (!Packaged.Is && CapriSetup.Program.RemovalWanted(Application.ExecutablePath, args)) return CapriSetup.Program.Run(args);
             if (Updater.Split && TakeStagedCore()) return 0;
+#endif
             if (args.Length > 1 && args[0] == "--smoke-child" && args[1] == "game") return FakeGame.Run(args);
             if (args.Length > 0 && args[0] == "--smoke-child") return SmokeRun.Child(args);
             if (args.Length > 0 && args[0] == "--hook") return HuskHook.Run(args.Length > 1 ? args[1] : "");
@@ -95,7 +104,9 @@ namespace CapriDesktop
             if (args.Length == 4 && args[0] == "--release-input") return InputRelease.Watch(args[1], args[2], args[3]);
             if (args.Length == 1 && args[0] == "--camera-install") return CapriCamera.Install();
             if (args.Length == 1 && args[0] == "--camera-remove") return CapriCamera.Remove();
+#if !CAPRI_VN
             if (!Packaged.Is && CapriSetup.Program.Wanted(Application.ExecutablePath, args)) return CapriSetup.Program.Run(args);
+#endif
             try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { Native.SetProcessDPIAware(); }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -106,6 +117,9 @@ namespace CapriDesktop
             if (args.Length == 1 && args[0] == "--stream") Computer.Streaming = Computer.StreamingAlways = true;
             Mods.NoneThisRun = !smoke && Array.IndexOf(args, "--no-mods") >= 0;
             string identity = WindowsIdentity.GetCurrent().User.Value;
+#if CAPRI_VN
+            identity += ".Vietnamese";
+#endif
             bool first;
             using (Mutex mutex = new Mutex(true, "Local\\Capri.Desktop." + identity + (smoke ? ".Test.Worker" : bench ? ".Bench" : ""), out first))
             using (EventWaitHandle restore = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Capri.Restore." + identity + (smoke ? ".Test.Worker" : bench ? ".Bench" : "")))
@@ -135,7 +149,9 @@ namespace CapriDesktop
                         Machine real = Machine.Read();
                         Machine.Pretend = new Machine { Ram = smokeOptions.MachineRam, Vram = smokeOptions.MachineVram >= 0 ? smokeOptions.MachineVram : real.Vram, Gpu = smokeOptions.MachineVram >= 0 ? "Stand-in graphics" : real.Gpu, Threads = smokeOptions.MachineThreads };
                     }
+#if !CAPRI_VN
                     if (!smoke && !bench) ThreadPool.QueueUserWorkItem(delegate { CableSetup.Clean(); });
+#endif
                     // Whatever ends her, their own cursor comes back, and a crash goes in errors.txt.
                     AppDomain.CurrentDomain.ProcessExit += delegate { HerCursor.Off(); };
                     AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs crash) { HerCursor.Off(); Crashed(crash.ExceptionObject as Exception); };
@@ -1075,6 +1091,9 @@ namespace CapriDesktop
         [DataMember] public string Mic;
         [DataMember] public string Speaker;
         [DataMember] public int Hearing;
+#if CAPRI_VN
+        [DataMember] public bool VietnameseMic;
+#endif
         [DataMember] public string TextKey;
         [DataMember] public string TextModel;
         [DataMember] public string NvidiaKey;
@@ -1305,6 +1324,12 @@ namespace CapriDesktop
             fresh.Tune();
             fresh.CommentPace = fresh.CommentPaceWas = 1;
             fresh.CommentsMerged = true;
+#if CAPRI_VN
+            fresh.VietnameseMic = true;
+            fresh.ReplyLanguage = "Vietnamese";
+            fresh.ListenCapri = false;
+            fresh.ListenCapriTold = true;
+#endif
             return fresh;
         }
 
@@ -1538,6 +1563,9 @@ namespace CapriDesktop
         // Capri.exe runs from somewhere else. A Store copy always updates through the Store, whatever a website install left there.
         internal string Package()
         {
+#if CAPRI_VN
+            return "Capri VN portable";
+#else
             if (Packaged.Is) return Packaged.Store;
             string path = Path.Combine(Path.GetDirectoryName(folder), SetupFiles.Marker);
             try { File.GetAttributes(path); }
@@ -1551,6 +1579,7 @@ namespace CapriDesktop
                 return Array.IndexOf(SetupFiles.Managers, name) >= 0 ? name : "your package manager";
             }
             catch (Exception) { return "your package manager"; }
+#endif
         }
 
         // Her code is CapriCore.dll beside her starter, so an update is that one file: the starter is never replaced.
@@ -3721,7 +3750,9 @@ namespace CapriDesktop
         internal Companion(string data, EventWaitHandle signal, EventWaitHandle shownSignal, bool smoke, RunMark running)
         {
             // A Run key entry from before becomes her Startup shortcut.
+#if !CAPRI_VN
             if (!smoke && !Packaged.Is) Startup.Moved(Application.ExecutablePath);
+#endif
             Clip.ArtChanged += bodyCells.Clear;
             Program.FirstFrame += FirstFrame;
             this.running = running;
@@ -3830,7 +3861,11 @@ namespace CapriDesktop
             qwen = new QwenVoice(data);
             ModelFile.Engine = LocalVoice.Folder(data);
             ModelFile.Shelf = Path.Combine(Path.Combine(data, "voice"), "models");
+#if CAPRI_VN
+            parakeet = VietnameseInput.Create(data);
+#else
             parakeet = new LocalEars(data);
+#endif
             heyCapri = new WakeWord(data);
             presence = new Presence(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
             preferences = smoke ? new Preferences() : LoadPreferences();
@@ -4108,6 +4143,10 @@ namespace CapriDesktop
                 tray.Icon = icon != null ? new Icon(icon) : Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             }
             tray.Text = "Capri · Double-click to restore";
+#if CAPRI_VN
+            tray.Text = "Capri VN · Bản độc lập";
+            AddVietnameseMenu(menu);
+#endif
             tray.ContextMenuStrip = menu;
             tray.DoubleClick += delegate { RestoreAtCursor(); };
             tray.BalloonTipClicked += delegate { BalloonClicked(); };
@@ -6975,6 +7014,10 @@ namespace CapriDesktop
             return full ? version : "v" + version;
         }
 
+#if CAPRI_VN
+        internal bool StartsWithWindows { get { return false; } }
+        internal void ToggleStartup() { Tell("Capri VN", "Bản thử nghiệm không tự khởi động cùng Windows."); }
+#else
         internal bool StartsWithWindows { get { return Packaged.Is ? Packaged.StartupOn() : Startup.On(Application.ExecutablePath); } }
 
         internal void ToggleStartup()
@@ -6991,6 +7034,7 @@ namespace CapriDesktop
             else if (!Startup.Set(Application.ExecutablePath, !StartsWithWindows)) Brain.Log("startup", -1, "Windows wouldn't let Capri change her Startup shortcut.");
             mainframe.Sync();
         }
+#endif
 
 
         internal bool UsesCursor { get { return !preferences.QuickHands; } }
@@ -15134,7 +15178,12 @@ namespace CapriDesktop
         {
             string was = parakeet.Model;
             parakeet.Multi = Brain.Matching;
-            parakeet.Language = Listening(preferences.Language, System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
+            string fallback = Listening(preferences.Language, System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
+#if CAPRI_VN
+            parakeet.Language = VietnameseInput.Language(preferences, fallback);
+#else
+            parakeet.Language = fallback;
+#endif
             UpdateHearing();
             if (parakeet.Model == was || !chatting || !local) return;
             Dictation closing = dictation;
@@ -16560,7 +16609,7 @@ namespace CapriDesktop
             WakeRest(true);
             if (!testing) brain.Preconnect();
             // Listen for Capri needs her own ears; otherwise voice chat follows the VOICE pick.
-            if (CallModeOn || ChatUsesEars(preferences.ListenCapri, preferences.Quiet, preferences.Silent, voice.Key != null)) { StartLocal(); return; }
+            if (CallModeOn || VietnameseChat || ChatUsesEars(preferences.ListenCapri, preferences.Quiet, preferences.Silent, voice.Key != null)) { StartLocal(); return; }
             if ((preferences.Quiet || preferences.Silent) && voice.Key != null)
             {
                 heard = "(voice)";
@@ -16652,6 +16701,17 @@ namespace CapriDesktop
             ListenLocally();
         }
 
+        private bool VietnameseChat
+        {
+            get
+            {
+#if CAPRI_VN
+                return preferences.VietnameseMic && HearingChoice != 2;
+#else
+                return false;
+#endif
+            }
+        }
         internal static bool ChatUsesEars(bool name, bool quiet, bool silent, bool connected) { return name || FreeChatOn && (quiet || silent || !connected); }
 
         private void EarsNote(string text, bool problem)
@@ -16730,6 +16790,13 @@ namespace CapriDesktop
             lock (waking) { utterance = null; carrying = false; heldLine = null; heldCall = null; heldUnbroken = false; callWaiting = callBacklog = null; quietRun = 0; loudRun = 0; noiseHold = false; preroll.Clear(); room = -1; lineAt = -100; }
             earsAwaited = false;
             if (HearingStatus.Own(HearingChoice, OwnEars)) { ListenOwn(); return; }
+#if CAPRI_VN
+            if (VietnameseChat) {
+                StopChat();
+                HearingCaptureFailed("Thiếu mô hình tiếng Việt trong ears/vi hoặc thư viện âm thanh.", true);
+                return;
+            }
+#endif
             if (HearingChoice == 1) { if (parakeet.Fits) AwaitEars(null); else HearingNote(); return; }
             Hearing.Own = null;
             GetFreeEars();
@@ -18029,7 +18096,7 @@ namespace CapriDesktop
         {
             if (!chatting || local) return;
             StopChat();
-            if (!ChatUsesEars(preferences.ListenCapri, preferences.Quiet, preferences.Silent, voice.Key != null)) return;
+            if (!VietnameseChat && !ChatUsesEars(preferences.ListenCapri, preferences.Quiet, preferences.Silent, voice.Key != null)) return;
             voiceChat = true;
             StartLocal();
         }

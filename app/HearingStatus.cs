@@ -249,7 +249,7 @@ namespace CapriDesktop
 
         private bool HearingLink
         {
-            get { return chatting ? !local : voice.Key != null && voice.VoiceId != null && !ChatUsesEars(preferences.ListenCapri, preferences.Quiet, preferences.Silent, true) && !CallModeOn; }
+            get { return chatting ? !local : !VietnameseChat && voice.Key != null && voice.VoiceId != null && !ChatUsesEars(preferences.ListenCapri, preferences.Quiet, preferences.Silent, true) && !CallModeOn; }
         }
 
         // Windows' default speakers' name, for the cable check. Games and calls can each have their own default, so either counts.

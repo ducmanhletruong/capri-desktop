@@ -61,12 +61,16 @@ namespace CapriDesktop
         // uninstalled. A folder the website's Capri made is real already, so she moves in and keeps everything in it.
         internal static string Home(string local)
         {
+#if CAPRI_VN
+            return Path.Combine(local, "Capri-VN-Preview");
+#else
             string usual = Path.Combine(local, "Capri");
             string family = Family;
             if (family == null) return usual;
             Directory.CreateDirectory(usual);
             string kept = Path.Combine(local, "Packages", family, "LocalCache", "Local", "Capri");
             return Directory.Exists(kept) ? kept : usual;
+#endif
         }
 
         // What to start her by. A package's folder changes with every update, so a Store copy goes by the execution alias in her

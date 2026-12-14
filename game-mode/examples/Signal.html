@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><title>Signal · Phản xạ</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:grid;place-content:center;min-height:100vh;background:#081322;color:#eaf5ff;font:16px "Segoe UI",sans-serif}
+main{width:min(88vw,920px)}header,footer{display:flex;align-items:center;justify-content:space-between;gap:18px}
+small{letter-spacing:3px;color:#7ddcc2;font-weight:700}h1{font-size:clamp(24px,4vw,42px);margin:6px 0}
+canvas{width:100%;max-height:56vh;display:block;border-radius:22px;margin:22px 0}
+output{font-weight:700;font-size:28px;color:#84eccc}footer{color:#afc4d8}b{color:#f6fafc}p{margin:6px 0;line-height:1.5}
+</style><main>
+<header><div><small>CAPRI  /  PHẢN XẠ</small><h1>Signal</h1></div><div><small>ĐÚNG / LƯỢT</small><br><output>0 / 0</output></div></header>
+<canvas width="900" height="450" role="img" aria-label="Tín hiệu"></canvas>
+<footer><div><p><b>Giữ phím mũi tên</b> theo hướng tín hiệu. Thả phím khi vòng tròn hiện ra.</p>
+<p>Để dạy Capri, nhấn <b>Học cách bạn chơi</b>, chơi khoảng 10 lượt rồi lưu mẫu.</p></div>
+<span>R · Đặt lại</span></footer></main>
+<script>
+const c=document.querySelector("canvas"),ctx=c.getContext("2d"),out=document.querySelector("output");
+let direction=0, correct=0, count=0, start=performance.now(), hits=0, frames=0, keys=new Set(), phase=-1;
+const seq=[1,-1,-1,1,1,-1,1,-1,1,1,-1,-1];
+function showScore(){out.textContent=correct+" / "+count}
+window.addEventListener("keydown",e=>{
+ if(e.code==="KeyR"){start=performance.now();correct=count=hits=frames=0;phase=-1;showScore()}
+ keys.add(e.code)
+});
+window.addEventListener("keyup",e=>keys.delete(e.code));
+window.addEventListener("blur",()=>keys.clear());
+function draw(t){
+ const diff=Math.max(0,t-start), turn=Math.floor(diff/1200), progress=diff%1200;
+ if(turn!==phase){
+   if(phase>=0){count++;if(frames && hits/frames>.65)correct++; showScore()}
+   phase=turn;hits=frames=0;
+ }
+ direction=progress>=930?0:seq[turn%seq.length];
+ c.setAttribute("aria-label",direction===1?"Phải":direction===-1?"Trái":"Thả");
+ const input=Number(keys.has("ArrowRight"))-Number(keys.has("ArrowLeft"));
+ if(progress>230 && progress<920){frames++;if(direction===input)hits++}
+ ctx.fillStyle="#13233a";ctx.fillRect(0,0,900,450);
+ ctx.save();ctx.translate(450,225);
+ if(direction){
+   ctx.scale(direction,1);ctx.fillStyle=direction===1?"#ff9767":"#54d5f7";
+   ctx.beginPath();ctx.moveTo(-220,-52);ctx.lineTo(40,-52);ctx.lineTo(40,-152);ctx.lineTo(235,0);
+   ctx.lineTo(40,152);ctx.lineTo(40,52);ctx.lineTo(-220,52);ctx.fill();
+ }else{
+   ctx.beginPath();ctx.arc(0,0,70,0,Math.PI*2);ctx.strokeStyle="#728da9";ctx.lineWidth=18;ctx.stroke();
+ }
+ ctx.restore();ctx.fillStyle="#6ddec2";ctx.fillRect(0,443,900*(1-progress/1200),7);
+ ctx.fillStyle=input===direction?"#6ddec2":"#47607e";ctx.beginPath();ctx.arc(450+input*340,225,9,0,Math.PI*2);ctx.fill();
+ requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script></html>
