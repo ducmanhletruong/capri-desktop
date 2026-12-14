@@ -11,13 +11,96 @@ using System.Windows.Forms;
 
 namespace CapriDesktop
 {
+    // The desktop brain runs chat on a worker. Keep shortcuts scoped to that
+    // call, even when another job or a text conversation starts concurrently.
+    internal static class VoiceLatency
+    {
+        [ThreadStatic] private static bool spoken;
+        [ThreadStatic] private static bool fast;
+        internal static bool Spoken { get {return spoken;} }
+        internal static int EndChunks(bool quick) {return quick?5:9;}
+        internal static int BubbleWait(int normal) {return Math.Min(300,normal);}
+        internal static string DuringSpeech(Func<string> answer)
+        {
+            bool saved=spoken;
+            try {spoken=true;return answer();}
+            finally {spoken=saved;}
+        }
+        internal static string Run(bool quick,Func<string> answer)
+        {
+            bool saved=fast;
+            try {fast=quick;return answer();}
+            finally {fast=saved;}
+        }
+        internal static bool Configure(List<string> args,ref string model,int pictures)
+        {
+            if(!fast || pictures>0)return false;
+            if(String.IsNullOrEmpty(model) || model=="default")model="gpt-6-luna";
+            if(model!="gpt-6-luna")return false;
+            args.Add("-c");args.Add("model_reasoning_effort=low");
+            // A spoken ChatGPT turn uses the existing ChatGPT sign-in without
+            // booting the user's coding workspace, plugins or configured MCP servers.
+            args.Add("--ignore-user-config");
+            args.Add("-c");args.Add("web_search=disabled");
+            args.Add("-c");args.Add("features.multi_agent=false");
+            return true;
+        }
+        internal static string ForSpeech(string prompt)
+        {
+            return "<voice>Speak directly. Prefer one or two short sentences unless the question needs more detail. Keep essential qualifications and the requested language.</voice>\n"+prompt;
+        }
+        internal static void Check()
+        {
+            string model="default";var args=new List<string>();
+            if(Spoken || Configure(args,ref model,0))throw new Exception("Unexpected voice mode");
+            DuringSpeech(delegate {
+                return Run(Spoken,delegate {
+                    string explicitChoice="gpt-6.3-astra";
+                    if(Configure(args,ref explicitChoice,0) || Configure(args,ref model,1) || model!="default")
+                        throw new Exception("Model selection");
+                    if(!Configure(args,ref model,0) || model!="gpt-6-luna" || !args.Contains("--ignore-user-config") ||
+                       !args.Contains("model_reasoning_effort=low"))
+                        throw new Exception("Fast voice parameters");
+                    return "";
+                });
+            });
+            try {DuringSpeech(delegate{return Run(true,delegate{throw new OperationCanceledException();});});}
+            catch(OperationCanceledException){}
+            if(Spoken || Configure(args,ref model,0) || EndChunks(true)!=5 || EndChunks(false)!=9 ||
+                BubbleWait(3000)!=300 || BubbleWait(100)!=100)throw new Exception("Voice settings leaked");
+        }
+    }
+
     internal sealed partial class Companion
     {
+        private readonly Stopwatch voiceTimer=new Stopwatch();
+        private int quickVoiceTicket=-1,timedVoiceTicket=-1,pendingHearingMs=-1,lastHearingMs=-1,lastBrainMs=-1,lastSynthesisMs=-1;
+        private bool FastVietnamese { get { return VietnameseChat && !preferences.StandardVoicePace; } }
+        private void BeginVoiceTiming(int ticket,bool quick)
+        {
+            timedVoiceTicket=ticket;quickVoiceTicket=quick?ticket:-1;
+            lastHearingMs=System.Threading.Interlocked.Exchange(ref pendingHearingMs,-1);
+            lastBrainMs=lastSynthesisMs=-1;voiceTimer.Restart();
+        }
+        private static string Timing(int n) {return n<0?"—":n+" ms";}
+        private string VoiceTimings()
+        {
+            return "Nhận dạng    "+Timing(lastHearingMs)+
+                "\nXử lý câu hỏi    "+Timing(lastBrainMs)+"\nTạo giọng nói    "+Timing(lastSynthesisMs);
+        }
         private void AddVietnameseMenu(ContextMenuStrip menu)
         {
             var vn = new ToolStripMenuItem("Capri VN  ·  Micro tiếng Việt");
             var enabled = new ToolStripMenuItem("Nghe tiếng Việt khi trò chuyện");
-            vn.DropDownOpening += delegate {enabled.Checked = VietnameseChat;};
+            var speed = new ToolStripMenuItem("Phản hồi nhanh khi nói");
+            vn.DropDownOpening += delegate {
+                enabled.Checked=VietnameseChat;
+                speed.Checked=FastVietnamese;speed.Enabled=VietnameseChat;
+            };
+            speed.Click+=delegate{
+                preferences.StandardVoicePace=!preferences.StandardVoicePace;
+                SavePreferences();
+            };
             enabled.Click += delegate {
                 if (chatting) StopChat();
                 preferences.VietnameseMic = !VietnameseChat;
@@ -31,6 +114,10 @@ namespace CapriDesktop
                 mainframe.Sync();
             };
             vn.DropDownItems.Add(enabled);
+            vn.DropDownItems.Add(speed);
+            vn.DropDownItems.Add("Thời gian xử lý gần nhất…",null,delegate{
+                MessageBox.Show(VoiceTimings(),"Capri VN · Độ trễ",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            });
             vn.DropDownItems.Add("Thử micro tại chỗ…", null, delegate {
                 if (chatting) StopChat();
                 using (var test = new MicPreview(parakeet, preferences.Mic)) {
@@ -58,6 +145,7 @@ namespace CapriDesktop
             Directory.CreateDirectory(dir);
             string report=Path.Combine(VietnameseInput.Root,"companion-check.txt");
             try {
+                VoiceLatency.Check();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Mods.NoneThisRun=true;
@@ -68,6 +156,10 @@ namespace CapriDesktop
                     app.preferences.Language="English";
                     app.PointReplies();
                     app.PointEars();
+                    if(!app.FastVietnamese)throw new InvalidOperationException("Fast voice not selected.");
+                    app.preferences.StandardVoicePace=true;
+                    if(app.FastVietnamese)throw new InvalidOperationException("Standard mode unavailable.");
+                    app.preferences.StandardVoicePace=false;
                     if(!app.VietnameseChat || !app.parakeet.Ready || app.parakeet.Language!="vi")
                         throw new InvalidOperationException("Vietnamese routing missing.");
                     app.ToggleVoiceChat();
@@ -80,7 +172,7 @@ namespace CapriDesktop
                     app.preferences.VietnameseMic=false;
                     app.PointEars();
                     if(app.VietnameseChat || app.parakeet.Language!="en")throw new InvalidOperationException("Switch off failed.");
-                    File.WriteAllText(report,"PASS English UI / Vietnamese mic / local chat / switch off\n"+heard);
+                    File.WriteAllText(report,"PASS English UI / Vietnamese mic / local chat / quick replies / switch off\n"+heard);
                 }
                 return 0;
             } catch(Exception ex){File.WriteAllText(report,ex.ToString());return 1;}

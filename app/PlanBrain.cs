@@ -70,6 +70,10 @@ namespace CapriDesktop
                     args.AddRange(new[] { "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "--color", "never", "-C", run, "-o", answer });
                     // None of Codex's own shell, browser, apps or plugins: it only writes her reply. A Codex without one of these ignores it.
                     foreach (string feature in new[] { "shell_tool", "browser_use", "in_app_browser", "apps", "plugins" }) { args.Add("-c"); args.Add("features." + feature + "=false"); }
+#if CAPRI_VN
+                    if (VoiceLatency.Configure(args, ref model, pictures.Count))
+                        prompt = VoiceLatency.ForSpeech(prompt);
+#endif
                     if (!string.IsNullOrEmpty(model) && model != "default") { args.Add("-m"); args.Add(model); }
                     for (int i = 0; i < pictures.Count; i++)
                     {

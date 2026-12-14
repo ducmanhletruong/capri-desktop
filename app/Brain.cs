@@ -4157,7 +4157,16 @@ namespace CapriDesktop
         private string Chat(string model, List<ChatMessage> messages, int budget, int ticket, bool hearts = false, string parts = null)
         {
             string raw = null;
-            try { raw = Think(model, messages, false, new List<KeyValuePair<string, ToolArguments>>(), parts, budget, ticket); }
+            try
+            {
+#if CAPRI_VN
+                raw = VoiceLatency.Run(VoiceLatency.Spoken && parts == null, delegate {
+                    return Think(model, messages, false, new List<KeyValuePair<string, ToolArguments>>(), parts, budget, ticket);
+                });
+#else
+                raw = Think(model, messages, false, new List<KeyValuePair<string, ToolArguments>>(), parts, budget, ticket);
+#endif
+            }
             catch (BrainException error) { if (error.Detail != Leaks.OnlyThought) throw; }
             // A small brain on their PC that answered with only her heart has said something: the heart is sent and she says its
             // line, so it isn't asked again (and the heart lost) for words it never meant to add.

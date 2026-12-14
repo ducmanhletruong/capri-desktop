@@ -11,6 +11,21 @@ Bản thử dành cho Windows x64, phát triển từ [Capri Desktop của Lachy
 3. Bật **Nghe tiếng Việt khi trò chuyện** và dùng **Bật / tắt trò chuyện** hoặc Voice Chat. Chế độ tiếng Việt dùng trực tiếp lời bạn nói, không yêu cầu từ đánh thức. Đổi mic bằng menu hoặc phần Voice. Chọn Windows Speech thủ công sẽ ghi đè nhận dạng cục bộ.
 4. Khi trò chuyện, văn bản có thể được gửi tới dịch vụ AI và lưu theo cấu hình Capri. Mô hình nhận dạng âm thanh chạy bằng CPU. Không có xác thực danh tính người nói. Chọn đúng thiết bị nếu nhiều người cùng ở trong phòng.
 
+### Phản hồi nhanh khi nói
+
+Trong menu **Capri VN · Micro tiếng Việt**, bật hoặc tắt **Phản hồi nhanh khi nói**. Tùy chọn mặc định bật, kể cả khi nâng cấp từ bản thử đầu tiên. Mở **Thời gian xử lý gần nhất…** để xem riêng thời gian nhận dạng lời nói, xử lý câu hỏi và tạo giọng đọc. Các số này nằm trong bộ nhớ của ứng dụng. Dấu gạch ngang biểu thị chưa có số đo.
+
+- Với Voice Chat tiếng Việt, ứng dụng chờ 5 khối âm thanh im lặng thay vì 9 khối. Mỗi khối dài 100 ms. Khi âm thanh chưa sẵn sàng, ứng dụng bắt đầu hiện lời đáp sau khoảng 300 ms kể từ khi có văn bản. Tốc độ tạo âm thanh còn tùy dịch vụ giọng nói.
+- Với câu trò chuyện thông thường qua gói ChatGPT, nếu đang chọn `default` hoặc `gpt-6-luna`, ứng dụng dùng `gpt-6-luna` với `model_reasoning_effort=low`. Lượt này dùng `codex exec --ignore-user-config` để tránh nạp cấu hình công cụ, giữ phiên đăng nhập ChatGPT, chế độ tạm thời và sandbox chỉ đọc. Không sửa `config.toml` của Codex.
+- Đầu vào văn bản, thông tin hình ảnh, cuộc gọi và các bước thực thi công cụ giữ cách xử lý riêng. Nếu Codex không hỗ trợ tùy chọn này, tài khoản không có Luna, muốn trả lời sâu hơn hoặc thường ngừng giữa câu, hãy tắt chế độ nhanh.
+
+Kiểm tra ngoại tuyến bằng bản dựng thử độc lập, đặt chương trình thử cạnh CapriVN.exe trong thư mục dựng. Chương trình thay Codex bằng bộ mô phỏng và xác nhận chế độ của ba lượt trò chuyện.
+
+```powershell
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /codepage:65001 /r:System.Windows.Forms.dll /out:out\preview\Check-VietnameseVoice.exe ci\Check-VietnameseVoice.cs
+.\out\preview\Check-VietnameseVoice.exe .\out\preview\CapriVN.exe
+```
+
 ## CapriGame.exe
 
 Mở riêng hoặc từ khay hệ thống của Capri VN. Bản này không dùng mic. Microsoft Edge WebView2 Runtime cần có sẵn. Bấm **Bắt đầu tự chơi** để chạy Riftward. **Esc** hoặc **Dừng bot** trả điều khiển. Nút **Hỏi GPT-6-Luna** chỉ hỏi ý kiến khi người dùng chủ động gửi nội dung xem trước qua khóa OpenAI API riêng và có quyền dùng model. Không tự đọc phiên ChatGPT. Kết quả tư vấn không được thực thi.

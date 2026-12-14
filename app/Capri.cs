@@ -1093,6 +1093,8 @@ namespace CapriDesktop
         [DataMember] public int Hearing;
 #if CAPRI_VN
         [DataMember] public bool VietnameseMic;
+        // Missing in the first preview. Keep the opt-out false for upgraded profiles.
+        [DataMember(EmitDefaultValue = false)] public bool StandardVoicePace;
 #endif
         [DataMember] public string TextKey;
         [DataMember] public string TextModel;
@@ -17342,8 +17344,12 @@ namespace CapriDesktop
                     if (high < low * 1.2 && (!CallModeOn || !CallTranscript.HasSound(CallLine(utterance.GetRange(utterance.Count - 20, 20).ToArray()))))
                     { room = Math.Max(room, low); utterance = null; carrying = false; quietRun = 0; nameOver = false; return; }
                 }
-                if (quietRun < 9 && utterance.Count < 150) return;
-                bool capped = quietRun < 9;
+                int quietNeeded = 9;
+#if CAPRI_VN
+                quietNeeded = VoiceLatency.EndChunks(FastVietnamese && !CallModeOn && !pushing && !carrying);
+#endif
+                if (quietRun < quietNeeded && utterance.Count < 150) return;
+                bool capped = quietRun < quietNeeded;
                 // A game's sound never pauses, so listening for her name or on a call, 15 seconds without a pause isn't thrown away:
                 // it's cut at its quietest moment in the last two seconds so a word isn't split, its words get checked, and the rest
                 // starts the next piece. Holding for a pause left her deaf all through a Roblox job (Lachy, 6 Nov), and on a call it
@@ -17524,7 +17530,16 @@ namespace CapriDesktop
                 CallTranscript line = null;
                 try
                 {
-                    if (callLine == null) text = Hearing.Text(samples);
+                    if (callLine == null)
+                    {
+#if CAPRI_VN
+                        Stopwatch recognized = Stopwatch.StartNew();
+#endif
+                        text = Hearing.Text(samples);
+#if CAPRI_VN
+                        if (VietnameseChat) Interlocked.Exchange(ref pendingHearingMs, (int)recognized.ElapsedMilliseconds);
+#endif
+                    }
                     else { line = CallTranscript.Read(callLine); text = line.Text; }
                 }
                 catch (Exception error) { problem = Voice.Short(error.Message); }
@@ -18482,6 +18497,12 @@ namespace CapriDesktop
             Func<string, byte[]> cueFree;
             brain.Cues = PickVoice(quiet, out cueFree) != null;
             Cloud remote = brain.Remote;
+#if CAPRI_VN
+            bool voiceQuestion = spoken && VietnameseChat && !callInput && !CallModeOn &&
+                                 typed == null && photo == null && !fileMessage && remoteHearing == null;
+            bool quickVoice = voiceQuestion && FastVietnamese;
+            if (voiceQuestion) BeginVoiceTiming(ticket, quickVoice);
+#endif
             if (!testing && (voice.Key == null || quiet || voiceBroke) && kokoro.Installed && !preferences.Quiet && !preferences.Silent) ThreadPool.QueueUserWorkItem(delegate
             {
                 string code = Brain.LanguageCode(Brain.Language);
@@ -18498,7 +18519,18 @@ namespace CapriDesktop
                 TalkState state = TalkState.Talking;
                 string problem = null;
                 bool stuck = false;
-                try { said = JoinSpeech(ticket, text, Computer.Mask(ScanTurn(scanNote, delegate { return PhoneTurn(think, text, phoned); }))); }
+                try
+                {
+                    Func<string> question = delegate { return PhoneTurn(think, text, phoned); };
+#if CAPRI_VN
+                    if (quickVoice)
+                    {
+                        Func<string> original = question;
+                        question = delegate { return VoiceLatency.DuringSpeech(original); };
+                    }
+#endif
+                    said = JoinSpeech(ticket, text, Computer.Mask(ScanTurn(scanNote, question)));
+                }
                 catch (BrainException error) { said = error.Message == Brain.Offline ? Brain.Offline : error.Told ? error.Message : "My brain couldn't answer. The error is under Mainframe > BRAIN."; problem = error.Message; state = TalkState.Dormant; stuck = Brain.Stalled(error); }
                 catch (Exception error)
                 {
@@ -18527,6 +18559,9 @@ namespace CapriDesktop
                         if (posing)
                             ApplyHolocallPose(pose.Stamp, pose.Name);
                         if (typed == null && CallHands(ticket) && !brain.PictureReply) callSession.Keep(callUserVersion, callRecord, said, Brain.Recall, delegate { return ticket == asking; });
+#if CAPRI_VN
+                        if (ticket == asking && ticket == timedVoiceTicket) lastBrainMs = (int)voiceTimer.ElapsedMilliseconds;
+#endif
                         Answer(ticket, said, state, quiet, problem == null);
                         // After Answer, whose cut of what she was saying hushes the phone and would drop a pose waiting for her voice.
                         if (posing) PoseOnPhone(phonedBy, pose.Name);
@@ -18623,6 +18658,9 @@ namespace CapriDesktop
             UpdateAnimation();
             // A quick line about being thrown or touched never sits as an empty bubble while a slow voice loads.
             int wait = ticket == yelpTicket ? Math.Min(YelpWait, VoiceWait) : speak == free ? Math.Max(VoiceWait, FreeWait) : VoiceWait;
+#if CAPRI_VN
+            if (ticket == quickVoiceTicket) wait = VoiceLatency.BubbleWait(wait);
+#endif
             hdSpeaking = preferences.HdVoice && speak == free ? ticket : -1;
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -18650,6 +18688,9 @@ namespace CapriDesktop
                     bool audible = current && audio == audioTurn;
                     // How long her sound is against how much there was to say tells a clip cut short from playback that was stopped (ticket 35).
                     VoiceDelivered(turn, audio, current, audible, wav, words, took.ElapsedMilliseconds, "");
+#if CAPRI_VN
+                    if (current && ticket == timedVoiceTicket && audible && wav != null) lastSynthesisMs = (int)took.ElapsedMilliseconds;
+#endif
                     if (!current) return;
                     if (audible)
                     {
@@ -18978,6 +19019,10 @@ namespace CapriDesktop
             }
             bool comment = remarkTicket == asking;
             double hold = reply == null ? 0 : comment ? CommentHold(reply.Length, BubbleTime) : BubbleHold(reply.Length);
+#if CAPRI_VN
+            // Showing text early must not dismiss a short line before its audio arrives.
+            if (asking == quickVoiceTicket && asking == answerVoice) hold = Math.Max(hold, 12);
+#endif
             if (jealousOffer == null && !box.Choosing && replyDone >= 0 && hdSpeaking != asking && (!reminderUp || answerVoice != asking) && box.Leaving < 0 && (comment || (!box.Scrollable && !typer.Visible && !(local && !earsReady && asking == earsNotice))) && now > voiceUntil && !voice.Busy && !speaker.Busy && !chatTail.Enabled && now > replyDone + hold && !box.GifHolding(now)) box.Leaving = now;
             if (box.Leaving >= 0 && now - box.Leaving > 0.25) { CloseTalk(false); return; }
             if (HoloShowing && !docked) ReadTalk(holoWindow, BubbleLine(now), revealed);
